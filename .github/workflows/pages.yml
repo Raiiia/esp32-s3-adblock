@@ -1,12 +1,5 @@
 name: pages
 
-# Redeploy of the GitHub Pages site (browser installer, dashboard update files and the
-# default blocklist): installer/ as on main, with the binaries of the latest release
-# (checksums and build provenance verified first) and that release's
-# installer/min-update-from. Manually for page-only changes that don't need a release
-# (Actions -> pages -> Run workflow, or `gh workflow run pages.yml`; keeps the published
-# blocklist), and daily from blocklist.yml with a freshly built list. Tags still deploy
-# through release.yml.
 on:
   workflow_dispatch:
   workflow_call:
@@ -19,17 +12,15 @@ on:
 permissions: {}
 
 jobs:
-  # Daily rebuild only, apart from the deploy job: it parses lists from third-party
-  # sources, so it gets no Pages or OIDC rights.
   blocklist:
     name: blocklist
     if: inputs.rebuild-blocklist
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: read # checkout
+      contents: read
     concurrency:
-      group: pages-blocklist # one build at a time (daily run vs a manual redeploy)
+      group: pages-blocklist
       cancel-in-progress: false
     outputs:
       changed: ${{ steps.bl.outputs.changed }}
@@ -37,9 +28,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The builder only needs the Python standard library (runner's python3). Entries
-      # that would block the update site, DNS or NTP are dropped with a warning on the
-      # run's summary page.
       - name: Build the default blocklist (tools/site_blocklist.sh)
         id: bl
         run: tools/site_blocklist.sh blocklist.bin --rebuild
@@ -50,7 +38,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-          installer:
+  installer:
     name: installer
     needs: blocklist
     if: >-
