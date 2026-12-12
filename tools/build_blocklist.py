@@ -1,30 +1,5 @@
 #!/usr/bin/env python3
-"""Preprocess hosts/domain blocklists into a hashed blocklist for the ad blocker.
-
-Output is format v2 (see docs/ARCHITECTURE.md section 6.1): a 32-byte header ("ADBL",
-version 2, 48-bit FNV-1a hashes, 16-bit bucket prefix, entry count, CRC-32, build
-time), a 65537-entry bucket table and the sorted 32-bit suffixes. MUST match
-lib/core/blocklist/{hash,format}.h.
-
-Usage: build_blocklist.py [--allow-missing] [--previous old.bin] [out.bin] [src ...]
-  src = local file or URL. With none given, downloads a balanced daily-driver set
-  (StevenBlack base + Hagezi Light) ~= 100k entries: blocks ads/trackers/malware
-  but leaves WhatsApp/Instagram/social/messaging working.
-
-  For the aggressive "test the limits" build (~500k, also blocks social/messaging):
-    build_blocklist.py blocklist.bin \\
-      https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews-gambling-porn-social/hosts \\
-      https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/ultimate-onlydomains.txt
-
-Safety checks (audit 2026-11: the daily build trusted its third-party sources
-completely, and the firmware blocks every subdomain of a listed name):
-  - entries that would block a PROTECTED name (the update site, GitHub, the upstream
-    DNS and NTP servers, big shared hosting) are dropped with a warning;
-  - bare TLDs and second-level public suffixes (co.uk, com.au) are dropped;
-  - more than MAX_ENTRIES names fails (the firmware refuses such a list);
-  - with --previous, a count below half or above double the old list fails, so a
-    truncated or bloated source can't replace a good list.
-"""
+"""Preprocess hosts/domain blocklists into a hashed blocklist for the ad blocker."""
 
 import re
 import struct
@@ -40,13 +15,16 @@ V2_PREFIX_BITS = 16
 V2_MASK = (1 << V2_HASH_BITS) - 1
 V2_BUCKETS = 1 << V2_PREFIX_BITS
 
-# Default daily-driver list: ads + trackers + malware, WhatsApp/social keep working.
-# ~100k entries (~0.65 MB in format v2). Hagezi's wildcard lists drop subdomains the
-# firmware's parent matching already covers. Want more? pro-onlydomains.txt (~370k)
-# fits easily (the firmware accepts up to 900k entries).
+# Base global + Hagezi Multi PRO + México/Español + Telemetría Roku/Xiaomi/Samsung
+# (Sin bloqueo agresivo de Amazon ni redes sociales para mantener Alexa, Prime y apps 100% funcionales)
 DEFAULT_SOURCES = [
-    "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",  # base: ads + malware
-    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt",  # Hagezi Light (wildcard = domain + subdomains)
+    "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
+    "https://filters.adtidy.org/extension/ublock/filters/9.txt",
+    "https://easylist-downloads.adblockplus.org/easylistspanish.txt",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.roku-onlydomains.txt",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.samsung-onlydomains.txt",
 ]
 
 # ||domain^  or  @@||domain^  optionally followed by $modifiers
@@ -57,13 +35,11 @@ ALLOW_MISSING = False
 # lib/core/blocklist/format.h kMaxListEntries: two lists must fit in LittleFS.
 MAX_ENTRIES = 900_000
 
-# Never blocked, nor any parent of them (the firmware's parent matching would block
-# them through it): the board's update path and installer, the upstream resolvers and
-# NTP, and shared hosting whose parent would take out large parts of the web.
 PROTECTED = {
     "github.com",
     "api.github.com",
     "denzilrdz.github.io",
+    "raiiia.github.io",
     "raw.githubusercontent.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -88,76 +64,15 @@ PROTECTED = {
     "www.microsoft.com",
 }
 
-# Widely used second-level public suffixes: listing one would block a whole country's
-# companies. An explicit set, not a pattern: lists deliberately block abused
-# free-subdomain hosts that look alike (co.cc, co.nf).
 PUBLIC_SUFFIXES = {
-    "co.uk",
-    "org.uk",
-    "ac.uk",
-    "gov.uk",
-    "me.uk",
-    "ltd.uk",
-    "plc.uk",
-    "net.uk",
-    "nhs.uk",
-    "com.au",
-    "net.au",
-    "org.au",
-    "edu.au",
-    "gov.au",
-    "co.nz",
-    "org.nz",
-    "govt.nz",
-    "co.jp",
-    "ne.jp",
-    "or.jp",
-    "ac.jp",
-    "go.jp",
-    "co.kr",
-    "or.kr",
-    "go.kr",
-    "co.in",
-    "net.in",
-    "org.in",
-    "gov.in",
-    "ac.in",
-    "nic.in",
-    "co.za",
-    "org.za",
-    "gov.za",
-    "com.br",
-    "net.br",
-    "org.br",
-    "gov.br",
-    "com.mx",
-    "gob.mx",
-    "com.ar",
-    "gob.ar",
-    "com.cn",
-    "net.cn",
-    "org.cn",
-    "gov.cn",
-    "com.hk",
-    "com.tw",
-    "com.sg",
-    "gov.sg",
-    "com.my",
-    "com.ph",
-    "com.tr",
-    "gov.tr",
-    "co.id",
-    "go.id",
-    "co.il",
-    "gov.il",
-    "com.sa",
-    "com.eg",
-    "com.pk",
-    "com.ng",
-    "co.ke",
-    "com.vn",
-    "co.th",
-    "com.ua",
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "nhs.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.nz", "org.nz", "govt.nz",
+    "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp", "co.kr", "or.kr", "go.kr",
+    "co.in", "net.in", "org.in", "gov.in", "ac.in", "nic.in", "co.za", "org.za", "gov.za",
+    "com.br", "net.br", "org.br", "gov.br", "com.mx", "gob.mx", "com.ar", "gob.ar",
+    "com.cn", "net.cn", "org.cn", "gov.cn", "com.hk", "com.tw", "com.sg", "gov.sg",
+    "com.my", "com.ph", "com.tr", "gov.tr", "co.id", "go.id", "co.il", "gov.il",
+    "com.sa", "com.eg", "com.pk", "com.ng", "co.ke", "com.vn", "co.th", "com.ua",
 }
 
 
@@ -171,7 +86,6 @@ def blocks_protected(d: str) -> bool:
 
 
 def warn(msg: str) -> None:
-    # A GitHub Actions annotation shows on the workflow run's summary page.
     print(
         ("::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: ") + msg,
         file=sys.stderr,
@@ -252,8 +166,6 @@ def main():
         try:
             data = read_source(src)
         except Exception as e:
-            # Fail loudly: silently dropping a source shrinks the list without anyone noticing
-            # (happened when Hagezi retired domains/light.txt). Pass --allow-missing to continue.
             print(f"  !! FAILED to read {src}: {e}", file=sys.stderr)
             if not ALLOW_MISSING:
                 sys.exit(1)
@@ -266,19 +178,16 @@ def main():
             )
             if not line or line[0] in "!/[":
                 continue
-            # AdGuard / ABP basic rules: ||example.com^  and allow rules @@||example.com^
             m = ADG.match(line)
             if m:
-                if m.group(
-                    3
-                ):  # has $modifiers (client/dnstype/etc.) -> can't express, skip
+                if m.group(3):
                     skipped += 1
                     continue
                 (allow if m.group(1) else domains).add(norm(m.group(2)))
                 continue
             if line.startswith(("||", "@@", "|")) or any(c in line for c in "^$*"):
                 skipped += 1
-                continue  # other adblock syntax (regex, wildcards, cosmetic) -> skip
+                continue
             parts = line.split()
             if parts[0] in ("0.0.0.0", "127.0.0.1", "::1", "::"):
                 entries = parts[1:]
