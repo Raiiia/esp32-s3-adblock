@@ -50,11 +50,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  installer:
+          installer:
     name: installer
-    # A rebuilt list equal to the published one: nothing to deploy (boards keep its ETag).
-    # No rebuild (manual run): the blocklist job is skipped and this job carries the
-    # published list over itself.
     needs: blocklist
     if: >-
       !cancelled() && (needs.blocklist.result == 'skipped' ||
@@ -62,54 +59,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read # checkout, download the latest release's assets
-      attestations: read # verify their build-provenance attestations
-      pages: write # deploy the installer site
-      id-token: write # authenticate the Pages deployment
-    concurrency:
-      group: pages-deploy # never overlap with a release deploy (release.yml)
-      cancel-in-progress: false
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # tags, for the release's installer/min-update-from
-      - name: Download and verify the latest release
-        id: rel
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected latest release: $tag"; exit 1; }
-          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D dist -p '*.bin' -p SHA256SUMS
-          (cd dist && sha256sum -c SHA256SUMS)
-          # Built by this repo's release workflow, from that very tag.
-          for f in dist/*.bin; do
-            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/$tag"
-          done
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.rebuild-blocklist
         with:
           name: blocklist
           path: site
-      # Read only now that this job holds pages-deploy: a list fetched before waiting for
-      # it could be older than one a deploy meanwhile published.
-      - name: Keep the default blocklist (tools/site_blocklist.sh, shared with release.yml)
-        if: ${{ !inputs.rebuild-blocklist }}
-        run: tools/site_blocklist.sh site/blocklist.bin
-      - name: Assemble installer site (tools/build_site.sh, shared with release.yml)
-        env:
-          TAG: ${{ steps.rel.outputs.tag }}
-        run: |
-          # update.json describes the release's firmware (e.g. its schema), so it comes
-          # from that release's tool, not from whatever main has meanwhile.
-          git checkout "$TAG" -- tools/make_update_json.py
-          tools/build_site.sh "$TAG" dist site "$(git show "${TAG}:installer/min-update-from" | tr -d '[:space:]')"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
