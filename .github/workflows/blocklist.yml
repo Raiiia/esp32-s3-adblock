@@ -10,8 +10,7 @@ name: blocklist
 # too) carries the list along.
 on:
   schedule:
-    - cron: "30 18 * * *" # 18:30 UTC = 00:00 IST, 2 h before boards update at 02:00 IST
-  workflow_dispatch:
+    - cron: "0 7 * * *" # 07:00 UTC = 01:00 AM CDMX (1 h antes de que tu ESP32 actualice)
 
 permissions: {}
 
