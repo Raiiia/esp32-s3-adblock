@@ -1,16 +1,11 @@
 name: blocklist
 
-# Rebuilds the default blocklist daily and publishes it on GitHub Pages, at the
-# firmware's default Blocklist URL:
-#   https://<owner>.github.io/<repo>/blocklist.bin  (format v2)
-# Devices fetch it daily at 02:00 local time + 0-10 min jitter (ETag: unchanged lists
-# are not re-downloaded, and an unchanged list is not redeployed). It used to be the
-# 'blocklist' release's asset, which can't be replaced since the repo's releases are
-# immutable. The build and deploy are pages.yml's, so every Pages deploy (release.yml
-# too) carries the list along.
 on:
+  push:
+    branches: [main]
   schedule:
-    - cron: "0 7 * * *" # 07:00 UTC = 01:00 AM CDMX (1 h antes de que tu ESP32 actualice)
+    - cron: "0 7 * * *" # 07:00 UTC = 01:00 AM CDMX
+  workflow_dispatch:
 
 permissions: {}
 
@@ -22,12 +17,9 @@ jobs:
   publish:
     name: publish
     permissions:
-      contents: read # checkout, download the latest release's assets
-      attestations: read # verify their build-provenance attestations
-      pages: write # deploy the site with the new list
-      id-token: write # authenticate the Pages deployment
-    # actionlint does not know the "$/" self-repository syntax yet
-    uses: ./.github/workflows/pages.yml # zizmor: ignore[self-repository]
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
     with:
       rebuild-blocklist: true
-
