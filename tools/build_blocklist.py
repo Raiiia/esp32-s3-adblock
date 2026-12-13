@@ -15,24 +15,19 @@ V2_PREFIX_BITS = 16
 V2_MASK = (1 << V2_HASH_BITS) - 1
 V2_BUCKETS = 1 << V2_PREFIX_BITS
 
-# Base global + Hagezi Multi PRO + México/Español + Telemetría Roku/Xiaomi/Samsung
-# (Sin bloqueo agresivo de Amazon ni redes sociales para mantener Alexa, Prime y apps 100% funcionales)
+# Punto dulce para hogar: StevenBlack + HaGeZi Multi Normal + Telemetría Roku/Xiaomi/Samsung
+# (~250k dominios: bloquea anuncios en web/Android/TV sin romper Mercado Libre ni noticias)
 DEFAULT_SOURCES = [
     "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
-    "https://filters.adtidy.org/extension/ublock/filters/9.txt",
-    "https://easylist-downloads.adblockplus.org/easylistspanish.txt",
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt",
     "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.roku-onlydomains.txt",
     "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
     "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.samsung-onlydomains.txt",
 ]
 
-# ||domain^  or  @@||domain^  optionally followed by $modifiers
 ADG = re.compile(r"^(@@)?\|\|([a-z0-9._-]+)\^?(\$.*)?$", re.I)
 
 ALLOW_MISSING = False
-
-# lib/core/blocklist/format.h kMaxListEntries: two lists must fit in LittleFS.
 MAX_ENTRIES = 900_000
 
 PROTECTED = {
@@ -81,7 +76,6 @@ def is_public_suffix(d: str) -> bool:
 
 
 def blocks_protected(d: str) -> bool:
-    """True if listing d would block a protected name (d is it, or a parent of it)."""
     return any(p == d or p.endswith("." + d) for p in PROTECTED)
 
 
@@ -108,7 +102,6 @@ def fnv64(b: bytes) -> int:
 
 
 def hash48(name: str) -> int:
-    """v2 hash: FNV-1a 64 truncated to 48 bits. Must match lib/core/blocklist/hash.h."""
     return fnv64(name.encode()) & V2_MASK
 
 
@@ -117,7 +110,6 @@ def norm(d: str) -> str:
 
 
 def encode_v2(domains, build_time=None) -> bytes:
-    """Serialises a set of domain names into format v2."""
     hashes = sorted({hash48(d) for d in domains})
     starts = [0] * (V2_BUCKETS + 1)
     for h in hashes:
